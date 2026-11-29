@@ -1,0 +1,91 @@
+# Standalone Docker Compose stack for Phase 2 verification
+# Demonstrates custom Docker bridge networks, named persistent volumes,
+# multi-stage container builds, and Docker native HEALTHCHECK dependencies.
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: containerops-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - containerops-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  inventory-service:
+    build:
+      context: ./services
+      dockerfile: inventory-service/Dockerfile
+      args:
+        APP_VERSION: "1.0.0"
+    image: containerops-inventory-service:1.0.0
+    container_name: containerops-inventory
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      ENVIRONMENT: docker-compose
+    ports:
+      - "8002:8002"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - containerops-net
+
+  order-service:
+    build:
+      context: ./services
+      dockerfile: order-service/Dockerfile
+      args:
+        APP_VERSION: "1.0.0"
+    image: containerops-order-service:1.0.0
+    container_name: containerops-order
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      INVENTORY_SERVICE_URL: http://inventory-service:8002
+      ENVIRONMENT: docker-compose
+    ports:
+      - "8001:8001"
+    depends_on:
+      redis:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+    networks:
+      - containerops-net
+
+  api-gateway:
+    build:
+      context: ./services
+      dockerfile: api-gateway/Dockerfile
+      args:
+        APP_VERSION: "1.0.0"
+    image: containerops-api-gateway:1.0.0
+    container_name: containerops-gateway
+    environment:
+      ORDER_SERVICE_URL: http://order-service:8001
+      INVENTORY_SERVICE_URL: http://inventory-service:8002
+      ENVIRONMENT: docker-compose
+    ports:
+      - "8000:8000"
+    depends_on:
+      order-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+    networks:
+      - containerops-net
+
+networks:
+  containerops-net:
+    driver: bridge
+
+volumes:
+  redis_data:
+    driver: local

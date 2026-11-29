@@ -1,0 +1,57 @@
+# Sloth SLO specification (optional if Sloth operator is installed, or compiled with `sloth generate`)
+# Defines 99.5% Availability SLO and 99.0% Latency (p99 < 500ms) SLO for ContainerOps.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: containerops-slos
+  namespace: observability
+spec:
+  service: "containerops"
+  labels:
+    owner: "platform-sre"
+    tier: "tier-1"
+  slos:
+    - name: "api-gateway-availability"
+      objective: 99.5
+      description: "99.5% of HTTP requests to api-gateway must succeed (non-5xx) over 30d"
+      sli:
+        events:
+          errorQuery: sum(rate(http_requests_total{service="api-gateway",status=~"5.."}[{{.window}}]))
+          totalQuery: sum(rate(http_requests_total{service="api-gateway"}[{{.window}}]))
+      alerting:
+        name: ApiGatewayHighErrorBurnRate
+        labels:
+          category: "availability"
+        annotations:
+          runbook_url: "runbooks/slo-budget-burn.md"
+        pageAlert:
+          labels:
+            severity: critical
+        ticketAlert:
+          labels:
+            severity: warning
+
+    - name: "order-service-latency"
+      objective: 99.0
+      description: "99.0% of order-service requests must complete in under 500ms over 30d"
+      sli:
+        events:
+          errorQuery: >
+            (
+              sum(rate(http_request_duration_seconds_count{service="order-service"}[{{.window}}]))
+              -
+              sum(rate(http_request_duration_seconds_bucket{service="order-service",le="0.5"}[{{.window}}]))
+            )
+          totalQuery: sum(rate(http_request_duration_seconds_count{service="order-service"}[{{.window}}]))
+      alerting:
+        name: OrderServiceLatencyBurnRate
+        labels:
+          category: "latency"
+        annotations:
+          runbook_url: "runbooks/slo-budget-burn.md"
+        pageAlert:
+          labels:
+            severity: critical
+        ticketAlert:
+          labels:
+            severity: warning

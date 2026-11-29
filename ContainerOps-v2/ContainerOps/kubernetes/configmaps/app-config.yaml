@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: containerops-config
+  namespace: containerops
+data:
+  ENVIRONMENT: "minikube"
+  LOG_LEVEL: "INFO"
+  REDIS_HOST: "redis.containerops.svc.cluster.local"
+  REDIS_PORT: "6379"
+  ORDER_SERVICE_URL: "http://order-service.containerops.svc.cluster.local:8001"
+  INVENTORY_SERVICE_URL: "http://inventory-service.containerops.svc.cluster.local:8002"
+  # OpenTelemetry Collector OTLP gRPC endpoint in observability namespace
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability.svc.cluster.local:4317"

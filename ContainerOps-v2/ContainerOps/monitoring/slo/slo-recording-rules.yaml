@@ -1,0 +1,55 @@
+# Standalone PrometheusRule providing pre-computed SLI/SLO & multi-window burn rate
+# recording rules. Works natively with kube-prometheus-stack without needing extra operators.
+# Target Availability SLO: 99.5% (30-day error budget = 0.005 = 0.5%)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: containerops-slo-recording-rules
+  namespace: observability
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: containerops.slo.recordings
+      interval: 30s
+      rules:
+        - record: containerops:http_requests:rate5m
+          expr: sum by (service) (rate(http_requests_total{namespace="containerops"}[5m]))
+
+        - record: containerops:http_errors_5xx:rate5m
+          expr: sum by (service) (rate(http_requests_total{namespace="containerops",status=~"5.."}[5m]))
+
+        - record: containerops:http_error_ratio:rate5m
+          expr: |
+            (
+              sum by (service) (rate(http_requests_total{namespace="containerops",status=~"5.."}[5m]))
+              /
+              clamp_min(sum by (service) (rate(http_requests_total{namespace="containerops"}[5m])), 1e-9)
+            )
+
+        - record: containerops:http_error_ratio:rate30m
+          expr: |
+            (
+              sum by (service) (rate(http_requests_total{namespace="containerops",status=~"5.."}[30m]))
+              /
+              clamp_min(sum by (service) (rate(http_requests_total{namespace="containerops"}[30m])), 1e-9)
+            )
+
+        - record: containerops:http_error_ratio:rate1h
+          expr: |
+            (
+              sum by (service) (rate(http_requests_total{namespace="containerops",status=~"5.."}[1h]))
+              /
+              clamp_min(sum by (service) (rate(http_requests_total{namespace="containerops"}[1h])), 1e-9)
+            )
+
+        - record: containerops:http_latency_p99:5m
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (service, le) (rate(http_request_duration_seconds_bucket{namespace="containerops"}[5m]))
+            )
+
+        - record: containerops:slo_error_budget_remaining_ratio
+          expr: |
+            1 - (containerops:http_error_ratio:rate1h / 0.005)

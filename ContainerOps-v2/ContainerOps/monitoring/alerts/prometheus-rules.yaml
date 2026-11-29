@@ -1,0 +1,95 @@
+# Verified Prometheus Alerting Rules for ContainerOps
+# Verified against services/shared/metrics.py:
+#   - http_requests_total{namespace="containerops", service="...", method="...", endpoint="...", status="..."}
+#   - http_request_duration_seconds_bucket{namespace="containerops", service="...", le="..."}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: containerops-alerts
+  namespace: observability
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: containerops.availability.alerts
+      interval: 15s
+      rules:
+        # PRIMARY REQUIRED ALERT: HTTP 5xx error rate exceeds 1% for at least 2 minutes
+        - alert: High5xxErrorRate
+          expr: |
+            (
+              sum by (service, namespace) (
+                rate(http_requests_total{namespace="containerops", status=~"5.."}[5m])
+              )
+              /
+              sum by (service, namespace) (
+                rate(http_requests_total{namespace="containerops"}[5m])
+              )
+            ) > 0.01
+            and
+            sum by (service, namespace) (
+              rate(http_requests_total{namespace="containerops"}[5m])
+            ) > 0.05
+          for: 2m
+          labels:
+            severity: critical
+            slo: availability
+          annotations:
+            summary: "High HTTP 5xx error rate on {{ $labels.service }} (> 1%)"
+            description: >
+              Service {{ $labels.service }} in namespace {{ $labels.namespace }} is experiencing
+              a {{ printf "%.2f" (mul $value 100) }}% HTTP 5xx error rate over the last 5m window
+              (threshold: 1% sustained for 2m).
+            runbook: "runbooks/high-error-rate.md"
+
+        - alert: ServiceDown
+          expr: up{namespace="containerops"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Target {{ $labels.service }} ({{ $labels.pod }}) is DOWN"
+            description: "Prometheus cannot scrape {{ $labels.pod }} in namespace {{ $labels.namespace }} for more than 1 minute."
+            runbook: "runbooks/service-down.md"
+
+        - alert: HighLatencyP99
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (service, namespace, le) (
+                rate(http_request_duration_seconds_bucket{namespace="containerops"}[5m])
+              )
+            ) > 0.5
+          for: 2m
+          labels:
+            severity: warning
+            slo: latency
+          annotations:
+            summary: "High p99 latency on {{ $labels.service }} (> 500ms)"
+            description: "p99 response latency for {{ $labels.service }} is {{ printf "%.3f" $value }}s (SLO target < 0.5s)."
+            runbook: "runbooks/high-error-rate.md"
+
+        - alert: FastErrorBudgetBurn
+          expr: |
+            containerops:http_error_ratio:rate5m > (14.4 * 0.005)
+            and
+            containerops:http_error_ratio:rate1h > (14.4 * 0.005)
+          for: 2m
+          labels:
+            severity: critical
+            slo: burn-rate
+          annotations:
+            summary: "Critical SLO burn rate (14.4x) on {{ $labels.service }}"
+            description: "At current error rate, {{ $labels.service }} will exhaust its 30-day error budget in under 2 days."
+            runbook: "runbooks/slo-budget-burn.md"
+
+        - alert: PodCrashLooping
+          expr: |
+            rate(kube_pod_container_status_restarts_total{namespace="containerops"}[10m]) * 600 > 2
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} is restarting repeatedly"
+            description: "Container {{ $labels.container }} in pod {{ $labels.pod }} restarted more than twice in 10 minutes."
+            runbook: "runbooks/service-down.md"

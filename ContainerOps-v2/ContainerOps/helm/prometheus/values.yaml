@@ -1,0 +1,128 @@
+# Helm values for prometheus-community/kube-prometheus-stack
+# Tuned for a local CentOS VMware Minikube VM (8-12GB RAM) while keeping full
+# Prometheus, Alertmanager, Grafana, Node Exporter, and kube-state-metrics functionality.
+
+fullnameOverride: kps
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 3d
+    # Allow Prometheus Operator to discover ServiceMonitors & PrometheusRules across ALL namespaces
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 400Mi
+      limits:
+        cpu: 800m
+        memory: 1Gi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "default-webhook"
+      group_by: ["alertname", "service", "namespace"]
+      # Why group_wait: 30s default vs 10s critical?
+      # Default 30s batches related warnings to avoid alert storms; critical alerts
+      # break out in 10s so on-call engineers respond immediately.
+      group_wait: 30s
+      group_interval: 2m
+      repeat_interval: 1h
+      routes:
+        - matchers:
+            - severity="critical"
+          receiver: "critical-webhook"
+          group_wait: 10s
+          group_interval: 1m
+          repeat_interval: 30m
+        - matchers:
+            - alertname="Watchdog"
+          receiver: "null"
+    inhibit_rules:
+      # Suppress warning alerts if a critical alert is already firing for the same service
+      - source_matchers:
+          - severity="critical"
+        target_matchers:
+          - severity="warning"
+        equal: ["service", "namespace"]
+    receivers:
+      - name: "null"
+      - name: "default-webhook"
+        webhook_configs:
+          - url: "http://alert-logger.observability.svc.cluster.local:8080/alerts"
+            send_resolved: true
+      - name: "critical-webhook"
+        webhook_configs:
+          - url: "http://alert-logger.observability.svc.cluster.local:8080/critical"
+            send_resolved: true
+
+grafana:
+  adminUser: admin
+  adminPassword: containerops-admin
+  service:
+    type: NodePort
+    nodePort: 30300
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 400m
+      memory: 512Mi
+  # Pre-wire Loki and Tempo datasources with automatic Log <-> Trace correlation
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.observability.svc.cluster.local:3100
+      jsonData:
+        maxLines: 1000
+        derivedFields:
+          - datasourceUid: tempo
+            matcherRegex: '"trace_id":"([a-f0-9]{32})"'
+            name: TraceID
+            url: "$${__value.raw}"
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.observability.svc.cluster.local:3100
+      jsonData:
+        httpMethod: GET
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: "-1m"
+          spanEndTimeShift: "1m"
+          filterByTraceID: true
+          filterBySpanID: false
+          customQuery: true
+          query: '{namespace="containerops"} |= "$${__span.traceId}"'
+        serviceMap:
+          datasourceUid: prometheus
+        nodeGraph:
+          enabled: true
+
+# Disable control-plane components that Minikube does not expose externally
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

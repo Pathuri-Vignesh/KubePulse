@@ -1,0 +1,19 @@
+# Chaos Mesh NetworkChaos experiment: Inject 300ms (+/- 50ms jitter) latency into order-service
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: order-service-latency
+  namespace: chaos-testing
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - containerops
+    labelSelectors:
+      app: order-service
+  delay:
+    latency: "300ms"
+    correlation: "50"
+    jitter: "50ms"
+  duration: "3m"

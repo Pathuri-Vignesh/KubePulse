@@ -1,0 +1,18 @@
+# Chaos Mesh StressChaos experiment: Burn CPU on api-gateway pods to validate HPA auto-scaling
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: api-gateway-cpu-stress
+  namespace: chaos-testing
+spec:
+  mode: all
+  selector:
+    namespaces:
+      - containerops
+    labelSelectors:
+      app: api-gateway
+  stressors:
+    cpu:
+      workers: 2
+      load: 80
+  duration: "3m"

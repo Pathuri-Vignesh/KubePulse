@@ -1,0 +1,17 @@
+# Chaos Mesh PodChaos experiment: Hard-kill one order-service pod
+# Why gracePeriod: 0?
+# Simulates an OOMKill or sudden kernel crash without graceful SIGTERM connection draining.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: order-service-pod-kill
+  namespace: chaos-testing
+spec:
+  action: pod-kill
+  mode: one
+  gracePeriod: 0
+  selector:
+    namespaces:
+      - containerops
+    labelSelectors:
+      app: order-service
